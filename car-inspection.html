@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Car Inspection Checklist — Interactive</title>
+  <style>
+    :root{--accent:#0b5fff;--muted:#666;--card:#fff;--bg:#f4f7fb}
+    body{font-family:Inter,system-ui,Arial,sans-serif;background:var(--bg);margin:0;padding:24px;color:#111}
+    .container{max-width:980px;margin:0 auto}
+    header{display:flex;align-items:center;gap:16px;margin-bottom:18px}
+    h1{margin:0;font-size:20px}
+    .card{background:var(--card);padding:18px;border-radius:10px;box-shadow:0 6px 18px rgba(12,20,40,0.06);margin-bottom:16px}
+    .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+    label{display:block;font-weight:600;margin-bottom:6px}
+    .small{font-size:13px;color:var(--muted);font-weight:500}
+    input[type=text], input[type=date], select, textarea{width:100%;padding:8px;border-radius:8px;border:1px solid #e6e9ef;font-size:14px}
+    textarea{min-height:76px;resize:vertical}
+    .section{margin-bottom:12px}
+    .row{display:flex;gap:8px;align-items:center}
+    .conds{display:flex;gap:6px}
+    .conds label{font-weight:500}
+    .photos{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+    .thumb{width:96px;height:64px;object-fit:cover;border-radius:6px;border:1px solid #ddd}
+    .actions{display:flex;gap:8px;justify-content:flex-end}
+    button{background:var(--accent);color:white;padding:10px 12px;border-radius:8px;border:0;cursor:pointer}
+    button.secondary{background:#eef3ff;color:var(--accent);border:1px solid #dbe8ff}
+    .check-grid{display:grid;grid-template-columns:1fr 160px;gap:10px;align-items:center}
+    @media (max-width:800px){.grid{grid-template-columns:1fr}.check-grid{grid-template-columns:1fr}}
+    footer{font-size:13px;color:var(--muted);text-align:center;margin-top:8px}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Car Inspection Checklist</h1>
+      <div class="small">Interactive checklist with PDF report export</div>
+    </header>
+
+    <div class="card" id="inspection-form">
+      <div class="grid">
+        <div>
+          <label for="inspector">Inspector</label>
+          <input id="inspector" type="text" placeholder="Name" />
+        </div>
+        <div>
+          <label for="date">Date</label>
+          <input id="date" type="date" />
+        </div>
+      </div>
+
+      <div class="grid" style="margin-top:12px">
+        <div>
+          <label for="vehicle">Vehicle (Make/Model/Year)</label>
+          <input id="vehicle" type="text" placeholder="e.g. Toyota Corolla 2018" />
+        </div>
+        <div>
+          <label for="vin">VIN / Plate</label>
+          <input id="vin" type="text" placeholder="VIN or Plate #" />
+        </div>
+      </div>
+
+      <div class="section" style="margin-top:12px">
+        <label class="small">Odometer</label>
+        <input id="odometer" type="text" placeholder="e.g. 12345 km" />
+      </div>
+
+      <!-- Sections: exterior, interior, engine, underbody, tires, brakes, lights, fluids, documentation -->
+      <div id="sections">
+        <!-- template for each check section -->
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <label for="notes">General Notes / Recommendations</label>
+        <textarea id="notes" placeholder="Write anything that should appear in the report"></textarea>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <label>Photos (optional)</label>
+        <input id="photos" type="file" accept="image/*" multiple />
+        <div class="photos" id="photo-list"></div>
+      </div>
+
+      <div class="actions" style="margin-top:12px">
+        <button id="preview">Preview Report</button>
+        <button id="download" class="secondary">Download PDF</button>
+        <button id="reset" class="secondary">Reset</button>
+      </div>
+    </div>
+
+    <div id="report-area" style="display:none;margin-top:18px">
+      <div class="card" id="report-card">
+        <!-- Report content will be cloned here for PDF generation -->
+      </div>
+    </div>
+
+    <footer>Built for labea-report — interactive car inspection with PDF export</footer>
+  </div>
+
+  <!-- Libraries -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <script>
+    // Sections definition
+    const SECTION_TEMPLATES = [
+      {key:'exterior', title:'Exterior', checks:[
+        'Bodywork (dents, rust)', 'Paint condition', 'Windshield / windows', 'Doors / locks'
+      ]},
+      {key:'interior', title:'Interior', checks:[
+        'Seats / upholstery', 'Dashboard / instruments', 'HVAC (heater/AC)', 'Seat belts'
+      ]},
+      {key:'engine', title:'Engine Bay', checks:[
+        'Oil leaks', 'Belts & hoses', 'Battery condition', 'Mounts'
+      ]},
+      {key:'underbody', title:'Underbody', checks:[
+        'Exhaust', 'Frame / rust', 'Fluid leaks', 'Suspension components'
+      ]},
+      {key:'tires', title:'Tires & Wheels', checks:[
+        'Tread depth', 'Tire pressure', 'Wheel damage', 'Spare tire'
+      ]},
+      {key:'brakes', title:'Brakes', checks:[
+        'Brake pads', 'Brake discs / drums', 'Brake fluid', 'Handbrake'
+      ]},
+      {key:'lights', title:'Lights & Electrical', checks:[
+        'Headlights', 'Brake lights', 'Indicators', 'Interior lights'
+      ]},
+      {key:'fluids', title:'Fluids', checks:[
+        'Engine oil', 'Coolant', 'Brake fluid', 'Transmission fluid'
+      ]},
+      {key:'documentation', title:'Documentation', checks:[
+        'Registration', 'Insurance', 'Service records', 'Owners manual'
+      ]}
+    ];
+
+    // Build form sections dynamically
+    const sectionsContainer = document.getElementById('sections');
+    SECTION_TEMPLATES.forEach(section => {
+      const s = document.createElement('div');
+      s.className = 'card section';
+      let inner = `<label style="font-size:15px">${section.title}</label>`;
+      section.checks.forEach((c, idx) => {
+        inner += `
+          <div class="check-grid" style="margin-top:8px">
+            <div>
+              <div style="font-weight:600">${c}</div>
+              <div class="small">Notes <input data-section="${section.key}" data-check="${idx}" class="note" type="text" placeholder="Optional note" style="margin-left:8px;width:70%"/></div>
+            </div>
+            <div class="row conds">
+              <label><input type="radio" name="${section.key}-${idx}" value="OK" checked> OK</label>
+              <label><input type="radio" name="${section.key}-${idx}" value="Fair"> Fair</label>
+              <label><input type="radio" name="${section.key}-${idx}" value="Poor"> Poor</label>
+            </div>
+          </div>
+        `;
+      });
+      s.innerHTML = inner;
+      sectionsContainer.appendChild(s);
+    });
+
+    // Photo preview
+    const photoInput = document.getElementById('photos');
+    const photoList = document.getElementById('photo-list');
+    photoInput.addEventListener('change', (e)=>{
+      photoList.innerHTML = '';
+      const files = Array.from(e.target.files).slice(0,8);
+      files.forEach(file=>{
+        const img = document.createElement('img');
+        img.className = 'thumb';
+        img.alt = file.name;
+        const reader = new FileReader();
+        reader.onload = (ev)=> img.src = ev.target.result;
+        reader.readAsDataURL(file);
+        photoList.appendChild(img);
+      });
+    });
+
+    // Collect data to build report HTML
+    function buildReportHTML(){
+      const inspector = document.getElementById('inspector').value || '';
+      const date = document.getElementById('date').value || new Date().toISOString().slice(0,10);
+      const vehicle = document.getElementById('vehicle').value || '';
+      const vin = document.getElementById('vin').value || '';
+      const odometer = document.getElementById('odometer').value || '';
+      const notes = document.getElementById('notes').value || '';
+
+      const photos = Array.from(photoList.querySelectorAll('img')).map(i=>i.src);
+
+      let html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#111">
+        <h2 style="margin:4px 0">Car Inspection Report</h2>
+        <div style="margin:6px 0;color:#444">Inspector: <strong>${inspector}</strong> &nbsp; | &nbsp; Date: <strong>${date}</strong></div>
+        <div style="margin:6px 0;color:#444">Vehicle: <strong>${vehicle}</strong> &nbsp; | &nbsp; VIN/Plate: <strong>${vin}</strong> &nbsp; | &nbsp; Odometer: <strong>${odometer}</strong></div>
+        <hr />`;
+
+      SECTION_TEMPLATES.forEach(section=>{
+        html += `<h3 style="margin:6px 0 4px">${section.title}</h3>`;
+        html += '<table style="width:100%;border-collapse:collapse">';
+        section.checks.forEach((c,idx)=>{
+          const radios = document.getElementsByName(`${section.key}-${idx}`);
+          let value = 'OK';
+          for(const r of radios) if(r.checked) value = r.value;
+          const noteInput = document.querySelector(`input.note[data-section='${section.key}'][data-check='${idx}']`);
+          const note = noteInput ? noteInput.value : '';
+          html += `<tr style="border-bottom:1px solid #eee"><td style="padding:6px 4px;width:65%">${c}</td><td style="padding:6px 4px;width:20%">${value}</td><td style="padding:6px 4px">${note}</td></tr>`;
+        });
+        html += '</table>';
+      });
+
+      if(notes) html += `<h3 style="margin-top:10px">Overall Notes</h3><div style="white-space:pre-wrap">${escapeHtml(notes)}</div>`;
+
+      if(photos.length){
+        html += '<h3 style="margin-top:10px">Photos</h3><div style="display:flex;flex-wrap:wrap;gap:8px">';
+        photos.forEach(src=> html += `<img src="${src}" style="width:150px;height:100px;object-fit:cover;border:1px solid #ddd;border-radius:6px" />`);
+        html += '</div>';
+      }
+
+      html += `<div style="margin-top:12px;font-size:12px;color:#666">Generated by labea-report on ${new Date().toLocaleString()}</div>`;
+      html += '</div>';
+      return html;
+    }
+
+    function escapeHtml(s){
+      return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]});
+    }
+
+    // Render preview report
+    const previewBtn = document.getElementById('preview');
+    const reportCard = document.getElementById('report-card');
+    previewBtn.addEventListener('click', ()=>{
+      reportCard.innerHTML = buildReportHTML();
+      document.getElementById('report-area').style.display = 'block';
+      reportCard.scrollIntoView({behavior:'smooth'});
+    });
+
+    // Download PDF
+    const downloadBtn = document.getElementById('download');
+    downloadBtn.addEventListener('click', async ()=>{
+      // Ensure report exists
+      reportCard.innerHTML = buildReportHTML();
+      document.getElementById('report-area').style.display = 'block';
+
+      // Use html2canvas to capture the report
+      const element = reportCard;
+      const originalWidth = element.clientWidth;
+      const scale = 2; // higher resolution
+      const canvas = await html2canvas(element, {scale, useCORS:true, logging:false, backgroundColor:'#ffffff'});
+
+      // Build PDF pages from the canvas if tall
+      const imgData = canvas.toDataURL('image/jpeg', 0.94);
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF('p','pt','a4');
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+
+      // Calculate dimensions
+      const imgProps = { width: canvas.width, height: canvas.height };
+      const ratio = Math.min(pageWidth / imgProps.width, pageHeight / imgProps.height);
+      const imgWidth = imgProps.width * ratio;
+      const imgHeight = imgProps.height * ratio;
+
+      // If image fits one page, add once; otherwise split into vertical slices
+      if(imgHeight <= pageHeight - 20){
+        pdf.addImage(imgData, 'JPEG', 10, 10, imgWidth, imgHeight);
+      } else {
+        // slice approach: draw full image but at reduced ratio per page
+        const totalHeight = imgProps.height;
+        const pageCanvasHeight = Math.floor((pageHeight/ratio));
+        let y = 0;
+        while(y < totalHeight){
+          const sliceCanvas = document.createElement('canvas');
+          sliceCanvas.width = imgProps.width;
+          sliceCanvas.height = Math.min(pageCanvasHeight, totalHeight - y);
+          const ctx = sliceCanvas.getContext('2d');
+          ctx.drawImage(canvas, 0, y, imgProps.width, sliceCanvas.height, 0, 0, imgProps.width, sliceCanvas.height);
+          const sliceData = sliceCanvas.toDataURL('image/jpeg', 0.94);
+          if(y > 0) pdf.addPage();
+          const h = sliceCanvas.height * ratio;
+          pdf.addImage(sliceData, 'JPEG', 10, 10, pageWidth - 20, h);
+          y += sliceCanvas.height;
+        }
+      }
+
+      // Save
+      const filename = `inspection_${(document.getElementById('vehicle').value||'vehicle').replace(/\s+/g,'_')}_${(document.getElementById('date').value||new Date().toISOString().slice(0,10))}.pdf`;
+      pdf.save(filename);
+    });
+
+    document.getElementById('reset').addEventListener('click', ()=>{
+      if(confirm('Reset the form? This will clear all inputs.')) location.reload();
+    });
+
+    // On load set date to today
+    document.getElementById('date').value = new Date().toISOString().slice(0,10);
+
+  </script>
+</body>
+</html>
